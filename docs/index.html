@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dsh-review-loop — 给 DeepSeek Harness 加一个顾问</title>
+  <meta name="description" content="DeepSeek Harness 插件：主模型干活，另一个模型在按需、每 N 步和轮次结束时复核，并能先写任务计划。">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:title" content="dsh-review-loop — 给 DeepSeek Harness 加一个顾问">
+  <meta property="og:description" content="主模型干活，另一个模型在关键节点复核。按需咨询、每 N 步检查、轮次结束复核、规划模式。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://whansoer.github.io/dsh-review-loop/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f46e5'/%3E%3Cpath d='M16 32h10M38 32h10M32 16v10M32 38v10' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23fff'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #f5f6fb;
+      --bg-soft: #eef0f8;
+      --panel: #ffffff;
+      --panel-2: #f8f9fd;
+      --text: #151821;
+      --muted: #5c6578;
+      --border: #e2e6f0;
+      --border-strong: #cfd5e4;
+      --accent: #4f46e5;
+      --accent-2: #0891b2;
+      --accent-soft: #eef0ff;
+      --ok: #15803d;
+      --ok-soft: #eafaf0;
+      --warn: #b45309;
+      --warn-soft: #fff7e6;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+      --code-muted: #94a3b8;
+      --shadow: 0 18px 50px -24px rgba(30, 39, 78, .35);
+      --radius: 18px;
+      --max: 1080px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0e16;
+        --bg-soft: #111520;
+        --panel: #141925;
+        --panel-2: #10151f;
+        --text: #e8ecf6;
+        --muted: #9aa4ba;
+        --border: #232b3d;
+        --border-strong: #33405a;
+        --accent: #8b8cff;
+        --accent-2: #38bdf8;
+        --accent-soft: #1c2140;
+        --ok: #4ade80;
+        --ok-soft: #102a1b;
+        --warn: #fbbf24;
+        --warn-soft: #2b2110;
+        --code-bg: #070b13;
+        --shadow: 0 18px 50px -24px rgba(0, 0, 0, .8);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(1000px 600px at 15% -10%, var(--accent-soft), transparent 65%),
+        radial-gradient(900px 500px at 100% 0%, rgba(8, 145, 178, .10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .wrap { width: min(var(--max), calc(100% - 40px)); margin: 0 auto; }
+    .skip { position: absolute; left: -999px; top: 0; padding: 10px 14px; background: var(--text); color: var(--bg); z-index: 20; }
+    .skip:focus { left: 12px; top: 12px; border-radius: 8px; }
+
+    header.site {
+      position: sticky; top: 0; z-index: 10;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav { display: flex; align-items: center; gap: 22px; height: 64px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
+    .brand-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 15px; }
+    .nav-links { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--muted); }
+    .nav-links a { text-decoration: none; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta { padding: 7px 13px; border: 1px solid var(--border-strong); border-radius: 9px; color: var(--text) !important; background: var(--panel); }
+    @media (max-width: 760px) { .nav-links { display: none; } }
+
+    .hero { padding: 84px 0 64px; }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 54px; align-items: center; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 12.5px; letter-spacing: .02em; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+    h1 { margin: 22px 0 16px; font-size: clamp(38px, 6vw, 64px); line-height: 1.08; letter-spacing: -.04em; }
+    h1 .grad { background: linear-gradient(100deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lead { margin: 0; color: var(--muted); font-size: clamp(16px, 1.7vw, 18.5px); max-width: 36em; }
+    .lead strong { color: var(--text); font-weight: 600; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 18px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--panel); text-decoration: none; font-weight: 600; font-size: 14.5px; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+    .btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.ghost { background: transparent; }
+    .hero-note { margin-top: 20px; color: var(--muted); font-size: 13px; }
+    .hero-note code { padding: 2px 6px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--border); font-size: 12px; }
+
+    .stage { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow: hidden; }
+    .stage-bar { display: flex; align-items: center; gap: 7px; padding: 12px 15px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+    .stage-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
+    .stage-title { margin-left: 8px; color: var(--muted); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .stage-body { padding: 18px 18px 16px; display: grid; gap: 10px; }
+    .msg { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--panel-2); font-size: 13px; line-height: 1.55; }
+    .msg .tag { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .msg.user { border-left: 3px solid var(--accent-2); }
+    .msg.model { border-left: 3px solid var(--border-strong); }
+    .msg.advice { border-left: 3px solid var(--accent); background: var(--accent-soft); }
+    .msg.advice .pill { display: inline-block; margin-bottom: 5px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
+    .msg.advice strong { color: var(--text); }
+    .pass { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+    .pass code { color: var(--ok); }
+    @media (max-width: 880px) {
+      .hero { padding-top: 52px; }
+      .hero-grid { grid-template-columns: 1fr; gap: 34px; }
+    }
+
+    section { padding: 56px 0; }
+    section + section { border-top: 1px solid var(--border); }
+    .sec-head { max-width: 44em; margin-bottom: 28px; }
+    .kicker { color: var(--accent); font-size: 12.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    h2 { margin: 8px 0 10px; font-size: clamp(26px, 3.4vw, 38px); line-height: 1.16; letter-spacing: -.03em; }
+    .sec-head p { margin: 0; color: var(--muted); }
+
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 22px; }
+    .card .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; }
+    .card h3 { margin: 14px 0 7px; font-size: 18px; letter-spacing: -.015em; }
+    .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    .card .quote { display: block; margin-top: 12px; padding-left: 11px; border-left: 2px solid var(--border-strong); color: var(--text); font-size: 13px; }
+
+    .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 26px; }
+    .flow-step { position: relative; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); padding: 15px 16px; }
+    .flow-step .k { color: var(--muted); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; }
+    .flow-step .v { margin-top: 4px; font-weight: 600; font-size: 14.5px; }
+    .flow-step:not(:last-child)::after { content: "→"; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 700; z-index: 1; }
+    @media (max-width: 800px) {
+      .flow { grid-template-columns: 1fr 1fr; gap: 16px; }
+      .flow-step:not(:last-child)::after { display: none; }
+    }
+
+    .points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .point { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 22px; }
+    .point h3 { margin: 0 0 4px; font-size: 17px; }
+    .point .when { color: var(--accent); font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
+    .point p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+    .point code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-soft); border: 1px solid var(--border); }
+    @media (max-width: 880px) { .cards, .points, .split, .status { grid-template-columns: 1fr; } .split > * { min-width: 0; } }
+
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 34px; align-items: start; }
+    .split p { color: var(--muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 20px; }
+    .chip { padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12.5px; color: var(--muted); }
+    .chip b { color: var(--text); }
+    .panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 20px; }
+    .panel h3 { margin: 0 0 6px; font-size: 16px; }
+    .panel .hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+
+    pre.code { position: relative; margin: 0; padding: 16px 54px 16px 16px; border-radius: 12px; background: var(--code-bg); color: var(--code-fg); font-size: 12.5px; line-height: 1.65; overflow-x: auto; tab-size: 2; }
+    pre.code .c { color: var(--code-muted); }
+    pre.code .s { color: #7dd3fc; }
+    pre.code .y { color: #fcd34d; }
+    .copy { position: absolute; top: 9px; right: 9px; padding: 5px 9px; border-radius: 7px; border: 1px solid rgba(148, 163, 184, .35); background: rgba(15, 23, 42, .7); color: #cbd5e1; font-size: 11px; cursor: pointer; font-family: inherit; }
+    .copy:hover { color: #fff; border-color: rgba(148, 163, 184, .7); }
+    .copy:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+
+    .steps { display: grid; gap: 18px; }
+    .step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .step .n { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; }
+    .step h3 { margin: 3px 0 8px; font-size: 16px; }
+    .step p { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; }
+    .note { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--accent-2); border-radius: 10px; background: var(--panel-2); color: var(--muted); font-size: 13px; }
+    .note b { color: var(--text); }
+
+    .status { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 16px; }
+    .status .panel.ok { border-left: 3px solid var(--ok); }
+    .status .panel.warn { border-left: 3px solid var(--warn); background: var(--warn-soft); }
+    .status ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+    .status li + li { margin-top: 6px; }
+    .status strong { color: var(--text); }
+
+    .faq { display: grid; gap: 10px; }
+    details { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); padding: 0 16px; }
+    summary { cursor: pointer; padding: 14px 0; font-weight: 600; font-size: 14.5px; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--accent); font-size: 18px; line-height: 1; }
+    details[open] summary::after { content: "−"; }
+    details p { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; }
+    details code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-soft); border: 1px solid var(--border); }
+
+    footer.site { padding: 30px 0 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+    .footer-row { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .footer-links a { text-decoration: none; }
+    .footer-links a:hover { color: var(--text); text-decoration: underline; }
+    .fine { margin-top: 14px; font-size: 12px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+
+  <header class="site">
+    <div class="wrap nav">
+      <a class="brand" href="#top" aria-label="dsh-review-loop 首页">
+        <span class="brand-mark" aria-hidden="true">✦</span>
+        <span>dsh-review-loop</span>
+      </a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#why">为什么</a>
+        <a href="#points">审阅点</a>
+        <a href="#plan">规划模式</a>
+        <a href="#install">安装</a>
+        <a href="#status">状态</a>
+        <a class="nav-cta" href="https://github.com/whansoer/dsh-review-loop">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div id="top"></div>
+
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span> DeepSeek Harness 插件 · v0.1.0 · MIT</span>
+          <h1 id="hero-title">让另一个模型，<br><span class="grad">在关键节点看一眼。</span></h1>
+          <p class="lead">
+            <strong>dsh-review-loop</strong> 给 DSH 加一个顾问：主模型照常干活，另一个模型在你的请求、每 N 步和一轮结束后复核；需要时，它还能先写一份带验收标准的任务计划。
+          </p>
+          <div class="hero-actions">
+            <a class="btn primary" href="https://github.com/whansoer/dsh-review-loop">在 GitHub 查看</a>
+            <a class="btn" href="https://github.com/whansoer/dsh-review-loop/blob/main/README.zh-CN.md">阅读中文文档</a>
+            <a class="btn ghost" href="https://github.com/whansoer/dsh-review-loop/blob/main/README.md">English</a>
+          </div>
+          <p class="hero-note">安装只需一条命令：<code>dsh plugin --profile web add …</code></p>
+        </div>
+
+        <div class="stage" role="img" aria-label="示意图：主模型宣布修复完成，顾问模型指出单测全绿不等于用户能看到按钮，建议先验证。">
+          <div class="stage-bar" aria-hidden="true">
+            <i></i><i></i><i></i>
+            <span class="stage-title">session · review-loop</span>
+          </div>
+          <div class="stage-body">
+            <div class="msg user">
+              <span class="tag">user</span>
+              修一下登录页的按钮问题，别破坏现有登录流程。
+            </div>
+            <div class="msg model">
+              <span class="tag">assistant · 主模型</span>
+              已修复 ✅ 单测全部通过，收工。
+            </div>
+            <div class="msg advice">
+              <span class="pill">review-loop</span>
+              <strong>先别收工。</strong>“单测全绿”没有验证用户能看到的按钮。先跑页面，或补一个 DOM 断言，确认登录流程没被破坏。
+            </div>
+            <div class="pass"><span aria-hidden="true">✓</span> 无问题时不注入：<code>NO_CONCERNS</code></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Why</div>
+          <h2 id="why-title">长任务翻车，通常是这几种固定剧本</h2>
+          <p>第二个模型用没被上下文带偏的眼睛看一遍，能抓住它们。关键是：在对的时机问，并且控制成本。</p>
+        </div>
+        <div class="cards">
+          <article class="card">
+            <span class="num">01</span>
+            <h3>没验证就宣布完成</h3>
+            <p>测试通过 ≠ 用户能用。模型把“代码写完”当成“任务完成”。</p>
+            <span class="quote">“单测全绿，但按钮根本没出现。”</span>
+          </article>
+          <article class="card">
+            <span class="num">02</span>
+            <h3>原地打转</h3>
+            <p>连续十几轮都在重复同一个动作，没有可验证的新进展。</p>
+            <span class="quote">“用户只能一直回：继续。”</span>
+          </article>
+          <article class="card">
+            <span class="num">03</span>
+            <h3>悄悄偏离约束</h3>
+            <p>用户原话里的否定、数字、边界条件，在长上下文里慢慢丢失。</p>
+            <span class="quote">“我说的是不要动登录流程。”</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="points" aria-labelledby="points-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">How it works</div>
+          <h2 id="points-title">三个审阅点，按需开关</h2>
+          <p>顾问没有工具，也不会接管任务。它只读对话记录，指出现在必须改或必须查的地方。</p>
+        </div>
+
+        <div class="flow" aria-label="审阅流程">
+          <div class="flow-step"><div class="k">Step 1</div><div class="v">主模型执行</div></div>
+          <div class="flow-step"><div class="k">Step 2</div><div class="v">审阅点触发</div></div>
+          <div class="flow-step"><div class="k">Step 3</div><div class="v">顾问复核</div></div>
+          <div class="flow-step"><div class="k">Step 4</div><div class="v">建议注入上下文</div></div>
+        </div>
+
+        <div class="points">
+          <article class="point">
+            <div class="when">按需 · consult_reviewer</div>
+            <h3>动工前、卡住时、收尾前</h3>
+            <p>主模型自己调用 <code>mode: review</code>，或带着侦察结论调用 <code>mode: plan</code>。建议以插件来源注入，不伪装成用户消息。</p>
+          </article>
+          <article class="point">
+            <div class="when">每 N 步 · agent/pre-step</div>
+            <h3>原地打转时拉一把</h3>
+            <p>每隔 <code>reviewEverySteps</code> 步，运行时把记录交给顾问；有建议就追加到下一步的消息里。</p>
+          </article>
+          <article class="point">
+            <div class="when">一轮结束 · turn/end</div>
+            <h3>交付前的最后一道眼神</h3>
+            <p>本轮用过工具时，结束后再复核一次；发现问题会发起后续轮次，要求修正回答。纯对话轮次跳过。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="plan" aria-labelledby="plan-title">
+      <div class="wrap split">
+        <div>
+          <div class="kicker">Plan mode</div>
+          <h2 id="plan-title">先让顾问写计划，主模型再施工</h2>
+          <p>对于多文件、有明确验收标准、之前翻过车或步骤互相依赖的任务，先快速侦察，再让顾问写一份可执行计划：目标、每一步的验收方式、风险与注意事项。计划落盘，任务被打断也能恢复。</p>
+          <div class="chips" aria-label="三级路由">
+            <span class="chip"><b>L0</b> 小改动 / 提问 · 不叫顾问</span>
+            <span class="chip"><b>L1</b> 中等任务 · review</span>
+            <span class="chip"><b>L2</b> 多文件 / 有验收标准 · plan</span>
+          </div>
+          <p>计划允许中途降级、升级或偏离；偏离要在下一次审阅时说明，方便顾问对比计划与实际进度。</p>
+        </div>
+        <div class="panel">
+          <h3>默认落盘位置</h3>
+          <p class="hint">相对会话工作区，可用 <code>plan.dir</code> 配置。</p>
+          <pre class="code"><span class="c">&lt;!-- .review-loop/plans/plan-2026-12-14-18-54-56.md --&gt;</span>
+<span class="y">&lt;task-plan&gt;</span>
+Goal: 把登录页拆成可测试的组件
+Steps:
+1. 抽出 LoginForm（验收：现有测试通过）
+2. 补一个 DOM 断言（验收：按钮可见）
+3. 删除旧代码（验收：grep 无引用）
+Risks/notes: 先确认没有别处复用旧组件
+<span class="y">&lt;/task-plan&gt;</span></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-title">
+      <div class="wrap split">
+        <div>
+          <div class="kicker">Install</div>
+          <h2 id="install-title">两分钟装上</h2>
+          <div class="steps">
+            <div class="step">
+              <span class="n">1</span>
+              <div>
+                <h3>把插件装进 web profile</h3>
+                <p>用本地目录，或直接指向 GitHub 仓库。</p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="n">2</span>
+              <div>
+                <h3>重启 DSH</h3>
+                <p>插件会注册 <code>consult_reviewer</code> 工具和 Plugins 页的配置页，并开始按配置触发审阅。</p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="n">3</span>
+              <div>
+                <h3>配置顾问模型</h3>
+                <p>在 Plugins 页打开 <b>dsh-review-loop → review-loop → Configure</b>，选择你的 DSH profile 里真实存在的 provider / model。默认假设官方路由 <code>deepseek-account</code> + <code>deepseek-flash</code>。</p>
+              </div>
+            </div>
+          </div>
+          <div class="note"><b>也可以：</b>在 Web 界面的 <b>Plugins → Install a third-party plugin</b> 里粘贴仓库地址安装，然后重启。</div>
+        </div>
+        <div class="panel">
+          <h3>安装命令</h3>
+          <p class="hint">在装好 DSH 的环境里运行。</p>
+          <pre class="code"><button class="copy" type="button" data-copy="install-cmd">复制</button><span id="install-cmd"><span class="c"># 从 GitHub 安装</span>
+dsh plugin --profile web add \
+  https://github.com/whansoer/dsh-review-loop
+
+<span class="c"># 或从本地目录</span>
+dsh plugin --profile web add /path/to/dsh-review-loop</span></pre>
+          <p class="hint" style="margin: 14px 0 0;">如果 <code>dsh</code> 不在 PATH 里，用你当前 DSH 安装自带的 CLI，或直接使用 Web 界面安装入口。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="config" aria-labelledby="config-title">
+      <div class="wrap split">
+        <div>
+          <div class="kicker">Configure</div>
+          <h2 id="config-title">设置页，或者 YAML</h2>
+          <p>在 Plugins 页打开 <b>dsh-review-loop → review-loop → Configure</b>，可以直接修改启用、模式、每 N 步、顾问模型、预算与规划设置；<b>保存后实时生效</b>，不用重启。也可以在 profile 补丁里用 <code>- id: review-loop</code> 覆盖，或编辑 <code>cordis.patch.yml</code>（需重启）。</p>
+          <p><code>mode</code> 控制启用哪些审阅点：</p>
+          <div class="chips">
+            <span class="chip"><b>tool</b> 只按需调用 · 最省</span>
+            <span class="chip"><b>proactive</b> 只自动审阅</span>
+            <span class="chip"><b>both</b> 工具 + 自动审阅</span>
+          </div>
+          <p>插件实时读取配置。在 <code>proactive</code> 模式下 <code>consult_reviewer</code> 仍注册在工具表里，但会拒绝调用；要彻底移除工具，用插件行的开关。Loader 对 <code>config</code> 是整块替换，不是深合并：YAML 覆盖时要把需要的字段写全。</p>
+        </div>
+        <div class="panel">
+          <h3>YAML 备用配置</h3>
+          <p class="hint">完整字段见仓库里的 cordis.patch.yml 与 README。</p>
+          <pre class="code"><button class="copy" type="button" data-copy="config-yaml">复制</button><span id="config-yaml"><span class="c"># - id: review-loop / name: dsh-review-loop / config:</span>
+<span class="y">enabled</span>: true
+<span class="y">mode</span>: both              <span class="c"># tool | proactive | both</span>
+<span class="y">reviewEverySteps</span>: 10
+<span class="y">advisor</span>:
+  <span class="y">provider</span>: deepseek-account
+  <span class="y">model</span>: deepseek-flash
+<span class="y">budget</span>:
+  <span class="y">maxInputChars</span>: 60000
+  <span class="y">maxAdviceChars</span>: 6000
+  <span class="y">timeoutMs</span>: 300000
+<span class="y">plan</span>:
+  <span class="y">enabled</span>: true
+  <span class="y">dir</span>: .review-loop/plans</span></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="status" aria-labelledby="status-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Status &amp; limits</div>
+          <h2 id="status-title">能做什么，以及现在还不能承诺什么</h2>
+          <p>这个插件是 v0.1.0。下面是诚实的现状，不想让你装上之后才发现。</p>
+        </div>
+        <div class="status">
+          <div class="panel ok">
+            <h3>已经验证</h3>
+            <ul>
+              <li><strong>按需工具</strong>：<code>consult_reviewer</code> 的 <code>review</code> 与 <code>plan</code> 模式。</li>
+              <li><strong>设置页</strong>：Plugins 页打开 → 修改 → 保存，在 DSH 0.2.1-rc.2 Web 实测通过。</li>
+              <li><strong>建议注入</strong>：以插件来源上下文注入，不伪造用户消息。</li>
+              <li><strong>记录裁剪</strong>：头 + 尾保留、单块封顶、省略标记。</li>
+              <li><strong>单元测试</strong>：配置解析、记录渲染与计划处理共 15 项，<code>npm test</code> 可跑。</li>
+            </ul>
+          </div>
+          <div class="panel warn">
+            <h3>还没验证 / 有限制</h3>
+            <ul>
+              <li><strong>自动审阅是实验性的</strong>：每 N 步和轮次结束复核已实现，但还没有端到端验证过。</li>
+              <li><strong>没有发送前拦截</strong>：轮次结束复核在回答写完后运行，可能先看到原回答、再看到更正。</li>
+              <li><strong>只看文本</strong>：图片在记录里只显示为 <code>[image]</code>。</li>
+              <li><strong>还没有 benchmark</strong>；效果描述是设计目标，不是实测结论。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap split">
+        <div>
+          <div class="kicker">Privacy &amp; cost</div>
+          <h2 id="privacy-title">顾问会看到什么</h2>
+          <p>顾问看到的是重新渲染后的对话记录：用户消息、模型回复、思考（截断）、工具调用和工具结果，按 <code>maxInputChars</code> 裁剪，单块另有上限。</p>
+          <p>如果顾问是云端模型，这份记录会离开本机。敏感内容请把 <code>advisor</code> 指向本地路由。</p>
+        </div>
+        <div class="panel">
+          <h3>可观测</h3>
+          <ul style="margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px;">
+            <li>每次顾问调用向 <code>.review-loop-usage.jsonl</code> 追加一行：站点、provider/model、记录长度、token 数（provider 报告时）、结果与耗时。</li>
+            <li>用 <code>mode: tool</code> 或调大 <code>reviewEverySteps</code> 控制自动审阅成本。</li>
+            <li>日志不含对话正文；如果你的工作目录是 git 仓库，把 <code>.review-loop-usage.jsonl</code> 和 <code>.review-loop/</code> 加进它的 <code>.gitignore</code>。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">FAQ</div>
+          <h2 id="faq-title">几个常见问题</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>顾问模型必须比主模型更强吗？</summary>
+            <p>不一定“更强”，但建议换一个模型或至少不同路由。第二意见的价值在于不被同一段上下文带偏。默认示例是 DSH 官方路由的 <code>deepseek-account</code> / <code>deepseek-flash</code>，你可以改成任何 profile 里配置好的模型。</p>
+          </details>
+          <details>
+            <summary>会不会很贵？</summary>
+            <p>顾问只在审阅点被调用，每次输入受 <code>maxInputChars</code> 限制。最省的是 <code>mode: tool</code>（只有主模型显式调用才花钱）；自动审阅用 <code>mode: proactive</code> 或 <code>both</code>，并留意 <code>reviewEverySteps</code>。</p>
+          </details>
+          <details>
+            <summary>它会不会替我改代码？</summary>
+            <p>不会。顾问没有注册工具，提示词也明确告诉它不要继续任务或写最终答案。它只返回建议；执行仍然由主模型完成。</p>
+          </details>
+          <details>
+            <summary>为什么说自动审阅是实验性的？</summary>
+            <p>按需工具和规划模式是作者实际验证过的路径；每 N 步和轮次结束复核的代码已经写完，但截至 v0.1.0 还没有在作者环境里端到端跑通。建议先在不重要的会话里试用。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <div class="footer-row">
+        <div>
+          <strong>dsh-review-loop</strong> · MIT · 为 DeepSeek Harness 打造
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/whansoer/dsh-review-loop">GitHub</a>
+          <a href="https://github.com/whansoer/dsh-review-loop/blob/main/README.zh-CN.md">中文 README</a>
+          <a href="https://github.com/whansoer/dsh-review-loop/blob/main/README.md">English README</a>
+          <a href="https://github.com/whansoer/dsh-review-loop/issues">问题反馈</a>
+        </div>
+      </div>
+      <p class="fine">第三方社区插件，与 DeepSeek 官方无关。页面上描述的效果是设计目标，不是 benchmark 结论。</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      function fallbackCopy(text) {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(area);
+      }
+      document.querySelectorAll('.copy').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var target = document.getElementById(button.getAttribute('data-copy'));
+          if (!target) return;
+          var text = target.innerText;
+          var done = function () {
+            button.textContent = '已复制';
+            setTimeout(function () { button.textContent = '复制'; }, 1500);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+          } else {
+            fallbackCopy(text);
+            done();
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

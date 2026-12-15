@@ -1,0 +1,28 @@
+# dsh-review-loop bundle patch.
+#
+# This file is the configuration source: edit `mode` / `reviewEverySteps` /
+# `advisor` below and restart DSH. A profile can override this row with its own
+# `- id: review-loop` patch entry; Loader replaces `config` wholesale, so restate
+# every field the row needs.
+- insert:
+    - id: review-loop
+      name: dsh-review-loop
+      config:
+        enabled: true
+        # tool: only the model's consult_reviewer calls
+        # proactive: every N steps + after each turn that used tools
+        # both: tool + automatic reviews
+        mode: both
+        reviewEverySteps: 10
+        advisor:
+          # Use a provider/model that is configured in your DSH profile.
+          provider: deepseek-account
+          model: deepseek-flash
+        budget:
+          maxInputChars: 60000
+          maxAdviceChars: 6000
+          timeoutMs: 300000
+        plan:
+          enabled: true
+          dir: .review-loop/plans
+          maxPlanChars: 8000
