@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a bug or unexpected behavior in dsh-review-loop
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. The more concrete the repro, the faster it can be checked.
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DSH version
+      placeholder: e.g. 0.2.1-rc.2
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - Web
+        - TUI
+        - headless
+    validations:
+      required: true
+  - type: input
+    id: models
+    attributes:
+      label: Main model / advisor model and providers
+      placeholder: e.g. main: local qwen; advisor: deepseek-flash
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config
+      description: Paste the `review-loop` config row (mode, reviewEverySteps, advisor, budget).
+      render: yaml
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: 1. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Attach a `.review-loop-usage.jsonl` excerpt if relevant; it stores no transcript text.
+    validations:
+      required: true

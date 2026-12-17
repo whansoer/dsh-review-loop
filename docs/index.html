@@ -4,12 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>dsh-review-loop — 给 DeepSeek Harness 加一个顾问</title>
-  <meta name="description" content="DeepSeek Harness 插件：主模型干活，另一个模型在按需、每 N 步和轮次结束时复核，并能先写任务计划。">
+  <meta name="description" content="DeepSeek Harness（DSH）插件：给主模型加第二双眼睛，在关键节点复核并写带验收标准的任务计划。支持按需审阅、周期性与轮次结束复核、Plugins 页设置；自动审阅处于实验阶段。">
+  <meta name="keywords" content="DeepSeek Harness, DSH 插件, DSH 顾问, agent 复核, 第二意见大模型, 代码审阅循环, agent 自检, 自主编码 agent, AI 编程助手, 多模型复核, 任务规划, 顾问模型, 本地模型复核, agent 护栏">
   <meta name="theme-color" content="#0f172a">
+  <link rel="canonical" href="https://whansoer.github.io/dsh-review-loop/">
   <meta property="og:title" content="dsh-review-loop — 给 DeepSeek Harness 加一个顾问">
-  <meta property="og:description" content="主模型干活，另一个模型在关键节点复核。按需咨询、每 N 步检查、轮次结束复核、规划模式。">
+  <meta property="og:description" content="主模型干活，第二个模型在关键节点复核。按需审阅、任务计划、Plugins 页设置；自动审阅实验性。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://whansoer.github.io/dsh-review-loop/">
+  <meta property="og:image" content="https://whansoer.github.io/dsh-review-loop/social-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="dsh-review-loop：主模型说完成了，第二个模型再检查一遍。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="dsh-review-loop — 给 DeepSeek Harness 加一个顾问">
+  <meta name="twitter:description" content="主模型干活，第二个模型在关键节点复核。按需审阅、任务计划、Plugins 页设置；自动审阅实验性。">
+  <meta name="twitter:image" content="https://whansoer.github.io/dsh-review-loop/social-preview.png">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f46e5'/%3E%3Cpath d='M16 32h10M38 32h10M32 16v10M32 38v10' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23fff'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -132,6 +142,9 @@
     .sec-head p { margin: 0; color: var(--muted); }
 
     .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+    .card li + li { margin-top: 6px; }
     .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 22px; }
     .card .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; }
     .card h3 { margin: 14px 0 7px; font-size: 18px; letter-spacing: -.015em; }
@@ -154,7 +167,7 @@
     .point .when { color: var(--accent); font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
     .point p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
     .point code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-soft); border: 1px solid var(--border); }
-    @media (max-width: 880px) { .cards, .points, .split, .status { grid-template-columns: 1fr; } .split > * { min-width: 0; } }
+    @media (max-width: 880px) { .cards, .cards.two, .points, .split, .status { grid-template-columns: 1fr; } .split > * { min-width: 0; } }
 
     .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 34px; align-items: start; }
     .split p { color: var(--muted); }
@@ -220,6 +233,7 @@
         <span>dsh-review-loop</span>
       </a>
       <nav class="nav-links" aria-label="页面导航">
+        <a href="#who">适合谁</a>
         <a href="#why">为什么</a>
         <a href="#points">审阅点</a>
         <a href="#plan">规划模式</a>
@@ -269,6 +283,38 @@
             </div>
             <div class="pass"><span aria-hidden="true">✓</span> 无问题时不注入：<code>NO_CONCERNS</code></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="who" aria-labelledby="who-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Who it's for</div>
+          <h2 id="who-title">适合想把“宣布完成”变成“验证完成”的人</h2>
+          <p>它并非适用于所有 AI 对话场景，专门解决长编码任务中“看起来已经做完”的问题。</p>
+        </div>
+        <div class="cards two">
+          <article class="card">
+            <span class="num">✓</span>
+            <h3>适合</h3>
+            <ul>
+              <li>用 DSH 跑多步编码任务，反复遇到“说完成了，按钮却没出现”。</li>
+              <li>用本地模型做主力，想加一个更强或不同的模型来复核。</li>
+              <li>想先让顾问写带验收标准的计划，再让主模型施工。</li>
+              <li>DSH 插件开发者：想参考工具注册、pre-step、turn-end、实时配置和设置页的完整写法。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="num">×</span>
+            <h3>不适合</h3>
+            <ul>
+              <li>只做聊天问答，不需要工具调用和长任务。</li>
+              <li>想让顾问直接改代码——顾问没有工具，执行仍由主模型完成。</li>
+              <li>无法在 DSH profile 里配置第二个模型 route。</li>
+              <li>期待开箱即用的自动审阅：每 N 步 / 轮次结束审阅在 v0.1.0 是实验性功能。</li>
+            </ul>
+          </article>
         </div>
       </div>
     </section>
@@ -411,6 +457,22 @@ dsh plugin --profile web add /path/to/dsh-review-loop</span></pre>
       </div>
     </section>
 
+    <section id="settings" aria-labelledby="settings-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Settings page</div>
+          <h2 id="settings-title">两个模型，一页配好</h2>
+          <p>在 Plugins 页点开 <b>dsh-review-loop → review-loop 行 → Configure</b>。设置页从 DSH 的模型目录读取 provider / model，修改启用、模式、审阅间隔、预算和规划设置，保存后即时生效。</p>
+        </div>
+        <figure class="panel" style="max-width: 780px; margin: 0 auto; padding: 0; overflow: hidden; background: #0b0e16;">
+          <a href="settings-page.png" target="_blank" rel="noopener" aria-label="打开完整设置页截图">
+            <img src="settings-page.png" alt="DSH 0.2.1-rc.2 Web 中的 Review Loop 设置页" style="display: block; width: 100%; height: auto;">
+          </a>
+          <figcaption style="padding: 10px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border);">DSH 0.2.1-rc.2 Web 中的 Review Loop 设置页。自动审阅在 v0.1.0 仍是实验性功能。</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section id="config" aria-labelledby="config-title">
       <div class="wrap split">
         <div>
@@ -537,6 +599,7 @@ dsh plugin --profile web add /path/to/dsh-review-loop</span></pre>
           <a href="https://github.com/whansoer/dsh-review-loop/issues">问题反馈</a>
         </div>
       </div>
+      <p class="fine">如果它帮你少了一次“假完成”，欢迎在 <a href="https://github.com/whansoer/dsh-review-loop" style="color: var(--accent);">GitHub 点个 Star</a>，让更多 DSH 用户看到。</p>
       <p class="fine">第三方社区插件，与 DeepSeek 官方无关。页面上描述的效果是设计目标，不是 benchmark 结论。</p>
     </div>
   </footer>

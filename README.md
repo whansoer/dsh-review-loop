@@ -1,32 +1,74 @@
 # dsh-review-loop
 
-> An advisor review loop for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
+**Second-opinion reviewer model for DeepSeek Harness (DSH) agents: on-demand review, periodic checks, end-of-turn review, and advisor-written task plans.**
 
-**One model does the work. A second model checks it at the moments that matter** — on demand, every N steps, and after a turn that changed something.
+[![CI](https://github.com/whansoer/dsh-review-loop/actions/workflows/test.yml/badge.svg)](https://github.com/whansoer/dsh-review-loop/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/github/license/whansoer/dsh-review-loop.svg?color=4f46e5)](LICENSE)
+[![DSH](https://img.shields.io/badge/DSH-0.2.1--rc.2-4f46e5)](https://github.com/deepseek-ai/deepseek-harness)
 
-English | [简体中文](README.zh-CN.md) · [中文介绍页](docs/index.html)
+> A second pair of eyes for your DSH agent. The main model does the work; a separate reviewer model checks it at the moments that matter and stays quiet when there is nothing to flag.
+
+<p align="center">
+  <img src="docs/social-preview.png" alt="dsh-review-loop: your agent says done; a second model checks." width="100%">
+</p>
+
+Long agentic tasks fail in a recognizable way: the agent says "done" — tests pass, the diff looks fine — but the user-visible part was never verified. `dsh-review-loop` adds a reviewer model to DSH that checks the work at the moments that matter and stays quiet when there is nothing to flag.
+
+**Search keywords:** DeepSeek Harness, DSH plugin, DSH advisor, agent reviewer, second-opinion LLM, code review loop, agent self-review, autonomous coding agent, AI coding assistant, multi-model review, task planning, advisor model, local model review, agent guardrail.
+
+[Quick start](#quick-start) · [What it catches](#what-it-catches) · [How it works](#how-it-works) · [Configuration](#configuration) · [FAQ](#faq) · [简体中文](README.zh-CN.md) · [中文介绍页](https://whansoer.github.io/dsh-review-loop/)
 
 ## Status
 
-- **v0.1.0**, MIT.
-- The on-demand tool (`consult_reviewer`, both `review` and `plan` modes) is the tested path.
-- The periodic review and the end-of-turn review are implemented but **experimental**: they have not been verified end to end in the author's environment. Try them on a scratch session before relying on them.
-- A **settings page** is included: open **Plugins → dsh-review-loop → review-loop → Configure** in the web UI. It has been exercised end to end against DSH 0.2.1-rc.2 Web (open, edit, save). YAML remains available for headless/TUI setups (see [Configure](#configure)).
-- No benchmark has been run: the quality claims here are design goals, not measured results.
+- **v0.1.0**, MIT, tested with **DSH 0.2.1-rc.2** on the Web surface.
+- The tested path is the **on-demand tool** (`consult_reviewer`, both `review` and `plan` modes), plus the **Plugins-page settings UI** (open, edit, save).
+- The **periodic review** and **end-of-turn review** are implemented but **experimental** — they have not been verified end to end here. Try them on a scratch session before relying on them.
+- No benchmark has been run: the effects described here are design goals, not measured results.
 
-## Why
+## What it catches
 
-Long agentic tasks tend to fail in a few recognizable ways:
+An illustrative exchange, not a benchmark result:
 
-- the model declares a fix done without checking it ("tests are green", but the button never appeared);
+> **User:** Fix the login button; don't break sign-in.
+> **Assistant:** Fixed. All tests pass.
+> **Reviewer:** Tests pass, but the button was never verified. Run the page or add a DOM check before calling it done.
+
+The reviewer looks for the recurring failure modes:
+
+- the agent declares a fix done without verifying the user-visible result;
 - it repeats an action without making progress;
-- it drifts from a constraint in the user's own words, often a negation, a number, or a boundary condition.
+- it drifts from a constraint in the user's own words — a negation, a number, a boundary condition;
+- it ignores a concrete problem from an earlier review.
 
-A second model with fresh eyes catches these — if it is asked at the right moments and at a controlled cost.
+It answers with exactly `NO_CONCERNS` when there is nothing to say, so a clean pass stays silent. When there is something to say, it writes only what the agent must change or check now.
 
-## What it does
+## Who it is for
 
-The plugin puts a reviewer model around the working model at three points:
+- **DSH users running multi-step coding tasks** — especially people pairing a fast local model with a stronger reviewer, or recovering from repeated "done, but the button still doesn't appear" turns.
+- **People who already use a second model for review** and want it wired into the agent loop at controlled cost.
+- **DSH plugin developers** looking for a working reference for tools, pre-step hooks, turn-end follow-ups, live settings, and a Plugins page UI.
+
+Not for: chat-only use, anyone expecting the advisor to edit code (it has no tools), or a deployment where you cannot configure a second model route.
+
+## Quick start
+
+1. **Install the plugin**
+
+   ```sh
+   dsh plugin --profile web add https://github.com/whansoer/dsh-review-loop
+   ```
+
+   Or use **Plugins → Install a third-party plugin** in the web UI and paste the repository URL.
+
+2. **Restart DSH.** The plugin registers `consult_reviewer` and adds a configuration page.
+
+3. **Choose an advisor.** Open **Plugins → dsh-review-loop**, click the **review-loop** row with the `>` arrow, then **Configure**. Pick a provider/model your DSH profile already has.
+
+   For a conservative first run, set **`mode` to `tool`** (explicit `consult_reviewer` calls only). Automatic review is experimental; turn it on in a scratch session when you are ready.
+
+Requirements: DSH 0.2.1-rc.2 (tested), Node.js >= 22.19. The settings page is web-only in v0.1.0; headless/TUI profiles edit `cordis.patch.yml`.
+
+## Three review points
 
 | Point | Mechanism | What it catches |
 |---|---|---|
@@ -34,11 +76,9 @@ The plugin puts a reviewer model around the working model at three points:
 | Every N steps | `agent/pre-step` hook appends advice to the step's messages | repeated actions without progress |
 | After a turn | `session/event` `turn/end` → `agent.followup()` | a result that does not match what the user asked for |
 
-The reviewer replies with exactly `NO_CONCERNS` when there is nothing to say (a silent pass), or with concrete advice. Advice is injected as plugin-sourced context (`source.kind: review-loop`) — never faked as a message from the user.
+Advice is injected as plugin-sourced context (`source.kind: review-loop`) — never faked as a message from the user. Pure-conversation turns (no tool calls) skip the end-of-turn review: there is nothing to verify, and asking for a corrected reply would just be noise.
 
-Pure-conversation turns (no tool calls) skip the end-of-turn review: there is nothing to verify, and a "write your reply again" follow-up would just be noise.
-
-### Plan mode
+## Plan mode
 
 `consult_reviewer` also accepts `mode: "plan"`: instead of reviewing, the advisor writes an ordered task plan — goal, steps with an acceptance check each, and risks. The plan is saved to `.review-loop/plans/plan-<date>.md` (relative to the session workspace, configurable) so an interrupted task can be resumed, and the main model executes it.
 
@@ -58,25 +98,17 @@ A plan may be downgraded or upgraded mid-task; deviations are declared at the ne
 2. The reviewer has **no tools** and is told it is not the agent: it cannot continue the task or write the answer.
 3. A reply of `NO_CONCERNS` is dropped; anything else is wrapped and injected as plugin-sourced context.
 
-## Install
+## Settings page
 
-```sh
-# from a checkout
-dsh plugin --profile web add /path/to/dsh-review-loop
+<p align="center">
+  <img src="docs/settings-page.png" alt="The Review Loop settings page in DSH: mode, review interval, advisor provider/model, budgets, and plan settings." width="760">
+</p>
 
-# or straight from GitHub
-dsh plugin --profile web add https://github.com/whansoer/dsh-review-loop
-```
+The page edits the same row config as the YAML below: enabled flag, mode, review interval, advisor provider/model (read live from your DSH model catalog), budgets, and plan settings. Saved values are applied live by the plugin; no restart is required. In `proactive` mode the `consult_reviewer` tool stays registered but refuses calls; use the plugin row's switch to unload the plugin and remove it entirely. `enabled: false` is a soft switch with the same gating behavior.
 
-Restart DSH after installing. The plugin registers the `consult_reviewer` tool and a configuration page on the Plugins page.
+## Configuration
 
-You can also use **Plugins → Install a third-party plugin** in the web UI and paste the repository URL. If `dsh` is not on your PATH, run the CLI through the DSH installation you use, or use the web UI installer.
-
-## Configure
-
-**Web UI:** open **Plugins**, select **dsh-review-loop**, open the **review-loop** row's **Configure** page. It edits the enabled flag, mode, review interval, advisor provider/model, budgets, and plan settings. Saved values are applied live by the plugin; no restart is required.
-
-**YAML:** the plugin's [`cordis.patch.yml`](cordis.patch.yml) is the configuration source for headless/TUI setups and for defaults. Edit it and restart DSH. A profile can also override the row:
+The plugin's [`cordis.patch.yml`](cordis.patch.yml) is the source for defaults and for headless/TUI setups. Edit it and restart DSH. A profile can also override the row:
 
 ```yaml
 - id: review-loop
@@ -108,8 +140,6 @@ You can also use **Plugins → Install a third-party plugin** in the web UI and 
 | `proactive` | automatic reviews only; `consult_reviewer` refuses calls in this mode |
 | `both` | tool + automatic reviews |
 
-The plugin registers both the tool and the runtime hooks once and reads the config live, so mode and budget changes from the settings page take effect without a reload. In `proactive` mode the tool stays registered but returns a disabled result if called; use the plugin row's switch to unload the plugin and remove it entirely. `enabled: false` is a soft switch with the same gating behavior.
-
 `advisor.provider` / `advisor.model` must name a provider and model configured in your DSH profile. The default assumes the official `deepseek-account` route and `deepseek-flash`. The advisor is a plain extra LLM call; it does not need to be the same model as the main agent. Using a different model is the point — it gives a second opinion.
 
 ## Privacy and cost
@@ -118,6 +148,26 @@ The plugin registers both the tool and the runtime hooks once and reads the conf
 - Each advisor call appends one JSON line to `.review-loop-usage.jsonl` in the DSH process working directory: site (`tool` / `periodic` / `final` / `plan`), provider/model, transcript size, token counts when the provider reports them, outcome and duration. The file is best-effort and contains no transcript text. If the working directory is a git repo, add `.review-loop-usage.jsonl` to its `.gitignore`.
 - Plan files land under `plan.dir` (default `.review-loop/plans`). Add `.review-loop/` to your project's `.gitignore` if generated plans should not be committed.
 - Automatic reviews run every `reviewEverySteps` steps and after every turn that used tools; use `mode: tool` or raise `reviewEverySteps` to control cost.
+
+## FAQ
+
+**Why use a second model instead of a stronger main model?**
+A different model on a fresh transcript catches different failures. This is a second opinion, not a replacement for the main model; it is called only at review points and can be a cheap or local model.
+
+**Does the advisor edit my code or call tools?**
+No. The reviewer has no tools and is told it is not the agent. It only returns advice or a plan; the main model still executes.
+
+**What leaves my machine?**
+The trimmed transcript goes to the provider/model you configure as `advisor`. If that route is cloud-hosted, it leaves your machine; use a local route for sensitive work. The plugin itself makes no network calls.
+
+**Does it work with a local advisor?**
+Yes. Point `advisor.provider` / `advisor.model` at any local route configured in your DSH profile. A local main model + local reviewer keeps content on your machine.
+
+**Is automatic review ready?**
+It is implemented, but experimental in v0.1.0. Start with `mode: tool` and try automatic reviews on a scratch session before relying on them.
+
+**How much does it cost?**
+Each review is an extra LLM call. Use `mode: tool`, raise `reviewEverySteps`, and lower `maxInputChars` / `maxAdviceChars` to bound it. The usage log records tokens when the provider reports them.
 
 ## Limitations
 
@@ -136,7 +186,7 @@ Requirements: Node.js >= 22.19. Tests use the built-in test runner and need no D
 npm test
 ```
 
-Code layout:
+CI runs the suite on Node 22 and 24. Code layout:
 
 | File | Responsibility |
 |---|---|
@@ -149,6 +199,17 @@ Code layout:
 | `lib/plan-file.js` | plan file writing (fs/path only, unit-testable) |
 | `tests/` | unit tests for config resolution, transcript rendering, and plan handling |
 
+## Contributing
+
+Issues and pull requests are welcome. If you tried the plugin, a useful issue includes:
+
+- DSH version and surface (Web / TUI / headless);
+- main model / provider and advisor model / provider;
+- `mode` and the relevant config;
+- what the reviewer caught — or the failure you expected it to catch and it missed.
+
+If this catches a bad "done" for you, a star helps other DSH users find it.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). This is an unofficial community plugin and is not affiliated with DeepSeek.

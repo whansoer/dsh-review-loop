@@ -1,0 +1,22 @@
+# 反馈模板 — dsh-review-loop
+
+Thanks for trying the plugin! To help us improve, please fill in what applies.
+
+## Environment
+
+- DSH version:
+- Surface (Web / TUI / headless):
+- Main model / provider:
+- Advisor model / provider:
+- `mode` (`tool` / `proactive` / `both`):
+- OS:
+
+## What happened
+
+- **What the reviewer caught:**
+- **What you expected it to catch but it missed:**
+- **Anything that blocked or misbehaved:**
+
+## Notes / logs
+
+Paste a `.review-loop-usage.jsonl` excerpt (no transcript text is stored there) or relevant screenshot here.
